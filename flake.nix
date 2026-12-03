@@ -214,19 +214,20 @@
         devShells.default = pkgs.mkShell {
           inputsFrom = [libbitcoinpqc];
 
-          packages = with pkgs; [
-            cmake
-            ninja
-            pkg-config
-            clang-tools # clangd / clang-tidy / clang-format
-            gdb
-            lldb
-            valgrind
-            ccache
-            just
-            alejandra
-            ripgrep
-          ];
+          packages = with pkgs;
+            [
+              cmake
+              ninja
+              pkg-config
+              clang-tools # clangd / clang-tidy / clang-format
+              gdb
+              lldb
+              ccache
+              just
+              alejandra
+              ripgrep
+            ]
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [valgrind];
 
           shellHook = ''
             echo "libbitcoinpqc dev shell (hermetic)"
