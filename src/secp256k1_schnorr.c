@@ -1,4 +1,8 @@
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <pthread.h>
+#endif
 #include <string.h>
 
 #include <secp256k1.h>
@@ -12,7 +16,11 @@
 #define SECP256K1_SIGNATURE_SIZE 64
 
 static secp256k1_context *secp256k1_ctx = NULL;
+#ifdef _WIN32
+static INIT_ONCE secp256k1_ctx_once = INIT_ONCE_STATIC_INIT;
+#else
 static pthread_once_t secp256k1_ctx_once = PTHREAD_ONCE_INIT;
+#endif
 
 static void secp256k1_ctx_init(void) {
     secp256k1_ctx = secp256k1_context_create(
@@ -20,10 +28,30 @@ static void secp256k1_ctx_init(void) {
     );
 }
 
+#ifdef _WIN32
+static BOOL CALLBACK secp256k1_ctx_init_once(
+    PINIT_ONCE InitOnce,
+    PVOID Parameter,
+    PVOID *Context
+) {
+    (void)InitOnce;
+    (void)Parameter;
+    (void)Context;
+    secp256k1_ctx_init();
+    return TRUE;
+}
+#endif
+
 static int secp256k1_ctx_ensure(void) {
+#ifdef _WIN32
+    if (!InitOnceExecuteOnce(&secp256k1_ctx_once, secp256k1_ctx_init_once, NULL, NULL)) {
+        return SECP256K1_SCHNORR_ERR_ARG;
+    }
+#else
     if (pthread_once(&secp256k1_ctx_once, secp256k1_ctx_init) != 0) {
         return SECP256K1_SCHNORR_ERR_ARG;
     }
+#endif
 
     if (secp256k1_ctx == NULL) {
         return SECP256K1_SCHNORR_ERR_ARG;
