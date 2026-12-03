@@ -1,4 +1,6 @@
-# Full verification gate. Locally: `just test`. CI runs the same recipes.
+# Linux x86_64 and macOS aarch64 run nix flake check.
+# Windows x86_64 configures this C library with the native MSVC generator,
+# builds it, and runs the shipped CTest targets.
 name: ci
 
 on:
@@ -15,44 +17,96 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Hermetic flake checks + host CMake dual-path (via nix develop if needed).
-  full:
-    name: just test
+  nix-flake-check-linux:
+    name: nix flake check (linux-x86_64)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Determinate Nix on Linux only. Same action the bindings Linux job uses.
+      # Do not set experimental-features. Do not log in to FlakeHub.
+      # https://github.com/DeterminateSystems/determinate-nix-action/releases/tag/v3.24.3
+      # (accessed: 2026-12-03).
+      - name: Install Nix
+        uses: DeterminateSystems/determinate-nix-action@v3.24.3
+
+      - name: Flake lock
+        run: nix flake lock
+
+      - name: Flake check
+        run: nix flake check -L
+
+  nix-flake-check-macos:
+    name: nix flake check (macos-aarch64)
+    # Pin macos-15. macos-latest is a different image.
+    # https://github.blog/changelog/2026-05-14-github-actions-upcoming-image-migrations/
+    # (accessed: 2026-12-03).
+    # Stock Nix via cachix/install-nix-action v32.1.0.
+    # https://github.com/cachix/install-nix-action (accessed: 2026-12-03).
+    runs-on: macos-15
+    timeout-minutes: 120
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v16
+        uses: cachix/install-nix-action@v32.1.0
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Magic Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@v9
-        continue-on-error: true
+      - name: Flake lock
+        run: nix flake lock
 
-      - name: Install just
-        uses: extractions/setup-just@v2
+      - name: Flake check
+        run: nix flake check -L
 
-      - name: Full gate
-        run: just test
-
-  # Non-Nix path: apt toolchain + FetchContent (classic packager path).
-  cmake:
-    name: host cmake (no nix)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  windows-tests:
+    name: Windows tests (windows-x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      # Native MSVC: the Visual Studio generator CMake marks as default,
+      # targeted at x64. windows-latest no longer defaults to
+      # "Visual Studio 17 2022".
+      # https://github.blog/changelog/2026-05-14-github-actions-upcoming-image-migrations/
+      # (accessed: 2026-12-03).
+      - name: Configure with the native MSVC generator
+        shell: pwsh
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build git
+          $help = cmake --help | Out-String
+          if ($help -notmatch '\* Visual Studio (\d+) (\d+)') {
+            Write-Error "CMake did not list a default Visual Studio generator"
+            exit 1
+          }
+          $gen = "Visual Studio $($Matches[1]) $($Matches[2])"
+          Write-Host "CMAKE_GENERATOR=$gen"
+          cmake -S . -B build -G $gen -A x64 -DBUILD_TESTS=ON
+          $cached = (Select-String -Path build/CMakeCache.txt -Pattern '^CMAKE_GENERATOR:INTERNAL=(.+)$').Matches[0].Groups[1].Value
+          Write-Host "CMAKE_GENERATOR_CACHED=$cached"
+          if ($cached -notlike 'Visual Studio*') {
+            Write-Error "Expected the native MSVC Visual Studio generator, got $cached"
+            exit 1
+          }
 
-      - name: Install just
-        uses: extractions/setup-just@v2
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --config Release --parallel 8
 
-      - name: Host CMake build + test + smoke
-        run: just cmake-test
+      # Shipped CTest names from CMakeLists.txt add_test:
+      # slh_dsa_sha2_api, slh_dsa_sha2_openssl, slh_dsa_sha2_acvp,
+      # ml_dsa_44_openssl, ml_dsa_44_acvp, secp256k1_schnorr_e2e,
+      # ml_dsa_44_e2e, rng_isolation.
+      - name: CTest shipped C tests
+        shell: pwsh
+        run: ctest --test-dir build -C Release --output-on-failure -V
