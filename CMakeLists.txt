@@ -122,6 +122,7 @@ add_library(bitcoinpqc_shared SHARED ${ALL_SOURCES})
 configure_target(bitcoinpqc_shared)
 set_target_properties(bitcoinpqc_shared PROPERTIES
     OUTPUT_NAME bitcoinpqc
+    ARCHIVE_OUTPUT_NAME bitcoinpqc_import
     WINDOWS_EXPORT_ALL_SYMBOLS ON
 )
 
