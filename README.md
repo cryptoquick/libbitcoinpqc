@@ -92,7 +92,7 @@ This project is licensed under the MIT License — see the [LICENSE](LICENSE) fi
 
 ## Language Bindings
 
-Language bindings for libbitcoinpqc are maintained separately at:
+The Go package is maintained in this repository at [`bindings/go`](bindings/go). Rust, Python, Node.js, and WASM bindings are maintained separately at:
 
 https://github.com/cryptoquick/libbitcoinpqc-bindings
 
