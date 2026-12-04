@@ -137,9 +137,18 @@
           '';
 
         # Link a tiny program against the installed static library + headers.
+        # Darwin installs libbitcoinpqc.dylib and Mach-O nm prefixes C symbols
+        # with _. GNU binutils nm does not read that archive; keep it Linux-only.
+        sharedLibName =
+          if pkgs.stdenv.hostPlatform.isDarwin
+          then "libbitcoinpqc.dylib"
+          else "libbitcoinpqc.so";
+
         install-smoke =
           pkgs.runCommand "libbitcoinpqc-install-smoke" {
-            nativeBuildInputs = [pkgs.stdenv.cc pkgs.binutils];
+            nativeBuildInputs =
+              [pkgs.stdenv.cc]
+              ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [pkgs.binutils];
           } ''
             set -euo pipefail
             cat > smoke.c <<'EOF'
@@ -168,13 +177,13 @@
             # Dump nm to a file first: `nm | grep -q` under `pipefail` can exit 141
             # (SIGPIPE) when grep closes the pipe early — intermittent locally, fails on CI.
             nm ${libbitcoinpqc}/lib/libbitcoinpqc.a > symbols.txt
-            grep -E '[[:space:]]bitcoin_pqc_keygen$' symbols.txt
-            grep -E '[[:space:]]bitcoin_pqc_sign$' symbols.txt
-            grep -E '[[:space:]]bitcoin_pqc_verify$' symbols.txt
+            grep -E '[[:space:]]_?bitcoin_pqc_keygen$' symbols.txt
+            grep -E '[[:space:]]_?bitcoin_pqc_sign$' symbols.txt
+            grep -E '[[:space:]]_?bitcoin_pqc_verify$' symbols.txt
             test -f ${libbitcoinpqc}/include/libbitcoinpqc/bitcoinpqc.h
             test -f ${libbitcoinpqc}/include/libbitcoinpqc/ml_dsa.h
             test -f ${libbitcoinpqc}/include/libbitcoinpqc/slh_dsa.h
-            test -f ${libbitcoinpqc}/lib/libbitcoinpqc.so
+            test -f ${libbitcoinpqc}/lib/${sharedLibName}
             mkdir -p $out
             echo ok > $out/result
           '';
