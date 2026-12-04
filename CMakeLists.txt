@@ -135,6 +135,15 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/
     FILES_MATCHING PATTERN "*.h"
 )
 
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/libbitcoinpqc.pc.in
+    ${CMAKE_CURRENT_BINARY_DIR}/bitcoinpqc.pc
+    @ONLY
+)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/bitcoinpqc.pc
+    DESTINATION lib/pkgconfig
+)
+
 # Optional examples and tests
 option(BUILD_EXAMPLES "Build example programs" OFF)
 option(BUILD_TESTS "Build and register CTest targets" ON)

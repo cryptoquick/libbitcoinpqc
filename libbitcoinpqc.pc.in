@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: libbitcoinpqc
+Description: Post-quantum signature primitives for Bitcoin applications
+Version: @BITCOINPQC_VERSION_MAJOR@.@BITCOINPQC_VERSION_MINOR@.@BITCOINPQC_VERSION_PATCH@
+Libs: -L${libdir} -lbitcoinpqc
+Cflags: -I${includedir}
