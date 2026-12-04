@@ -120,7 +120,10 @@ configure_target(bitcoinpqc)
 # Define the shared object target
 add_library(bitcoinpqc_shared SHARED ${ALL_SOURCES})
 configure_target(bitcoinpqc_shared)
-set_target_properties(bitcoinpqc_shared PROPERTIES OUTPUT_NAME bitcoinpqc)
+set_target_properties(bitcoinpqc_shared PROPERTIES
+    OUTPUT_NAME bitcoinpqc
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
 
 
 # Configure install paths
