@@ -1,0 +1,38 @@
+name: benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark-linux:
+    name: Benchmark report (linux-x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure and build libbitcoinpqc (Release)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
+          cmake --build build --parallel "$(nproc)"
+
+      - name: Build benchmark runner
+        run: |
+          LIB_PATH=$(find build -maxdepth 3 -name 'libbitcoinpqc*.a' | head -n 1)
+          cc -O2 -std=c11 -Wall -Wextra -Iinclude scripts/bench_report.c "$LIB_PATH" -lm -o build/bench_report
+
+      - name: Run benchmarks and publish summary
+        run: |
+          ./build/bench_report | tee bench_report.md
+          cat bench_report.md >> "$GITHUB_STEP_SUMMARY"
