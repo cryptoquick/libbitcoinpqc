@@ -10,6 +10,7 @@
 #include <secp256k1_extrakeys.h>
 
 #include "secp256k1_schnorr.h"
+#include "secure_zero.h"
 
 #define SECP256K1_SECRET_KEY_SIZE 32
 #define SECP256K1_PUBLIC_KEY_SIZE 32
@@ -80,10 +81,12 @@ int secp256k1_schnorr_keygen(
     memcpy(sk, seed, SECP256K1_SECRET_KEY_SIZE);
 
     if (!secp256k1_ec_seckey_verify(secp256k1_ctx, sk)) {
+        bitcoin_pqc_secure_zero(sk, SECP256K1_SECRET_KEY_SIZE);
         return SECP256K1_SCHNORR_ERR_KEY;
     }
 
     if (!secp256k1_keypair_create(secp256k1_ctx, &keypair, sk)) {
+        bitcoin_pqc_secure_zero(sk, SECP256K1_SECRET_KEY_SIZE);
         return SECP256K1_SCHNORR_ERR_KEY;
     }
 
@@ -92,10 +95,15 @@ int secp256k1_schnorr_keygen(
             &xonly_pk,
             NULL,
             &keypair)) {
+        bitcoin_pqc_secure_zero(&keypair, sizeof(keypair));
+        bitcoin_pqc_secure_zero(sk, SECP256K1_SECRET_KEY_SIZE);
         return SECP256K1_SCHNORR_ERR_KEY;
     }
 
+    bitcoin_pqc_secure_zero(&keypair, sizeof(keypair));
+
     if (!secp256k1_xonly_pubkey_serialize(secp256k1_ctx, pk, &xonly_pk)) {
+        bitcoin_pqc_secure_zero(sk, SECP256K1_SECRET_KEY_SIZE);
         return SECP256K1_SCHNORR_ERR_KEY;
     }
 
@@ -131,9 +139,11 @@ int secp256k1_schnorr_sign(
     }
 
     if (!secp256k1_schnorrsig_sign32(secp256k1_ctx, sig, msg32, &keypair, NULL)) {
+        bitcoin_pqc_secure_zero(&keypair, sizeof(keypair));
         return SECP256K1_SCHNORR_ERR_SIG;
     }
 
+    bitcoin_pqc_secure_zero(&keypair, sizeof(keypair));
     *sig_len = SECP256K1_SIGNATURE_SIZE;
     return SECP256K1_SCHNORR_OK;
 }

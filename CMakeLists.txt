@@ -210,4 +210,12 @@ if(BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
     add_test(NAME rng_isolation COMMAND rng_isolation_test)
+
+    add_executable(c_api_safety_test tests/c_api_safety_test.c)
+    target_link_libraries(c_api_safety_test PRIVATE bitcoinpqc)
+    target_include_directories(c_api_safety_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    add_test(NAME c_api_safety COMMAND c_api_safety_test)
 endif()

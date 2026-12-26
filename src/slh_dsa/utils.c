@@ -4,6 +4,7 @@
 #include "../../sphincsplus/ref/context.h"
 #include "../../sphincsplus/ref/sha2.h"
 #include "libbitcoinpqc/slh_dsa.h"
+#include "../secure_zero.h"
 
 /*
  * This file implements utility functions for SLH-DSA-SHA2-128s (SPHINCS+)
@@ -38,6 +39,8 @@ static void sha256_sk_m_domain(
     }
     tail[tail_len++] = domain_byte;
     sha256_inc_finalize(out, state, tail, tail_len);
+    bitcoin_pqc_secure_zero(state, sizeof(state));
+    bitcoin_pqc_secure_zero(tail, sizeof(tail));
 }
 
 /* Derive deterministic signing randomness from secret key and message via SHA-256 */
