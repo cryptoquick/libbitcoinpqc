@@ -173,6 +173,14 @@ if(BUILD_TESTS)
     )
     add_test(NAME slh_dsa_sha2_acvp COMMAND slh_dsa_sha2_acvp)
 
+    add_executable(slh_dsa_sha2_128s_context tests/slh_dsa_sha2_128s_context.c)
+    target_link_libraries(slh_dsa_sha2_128s_context PRIVATE bitcoinpqc)
+    target_include_directories(slh_dsa_sha2_128s_context PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+    )
+    add_test(NAME slh_dsa_sha2_128s_context COMMAND slh_dsa_sha2_128s_context)
+
     # The other group owns tests/ml_dsa_44_openssl.c.
     add_executable(ml_dsa_44_openssl tests/ml_dsa_44_openssl.c)
     target_link_libraries(ml_dsa_44_openssl PRIVATE bitcoinpqc)
