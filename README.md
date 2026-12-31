@@ -192,6 +192,7 @@ Registered tests cover:
 | `ml_dsa_44_e2e` | Keygen, sign/verify, tamper rejection |
 | `slh_dsa_sha2_api` | Golden vectors, determinism, verify/reject paths, short entropy |
 | `ml_dsa_44_openssl` | ML-DSA-44 verify vectors from an independent OpenSSL signer |
+| `ml_dsa_44_boundary` | ML-DSA-44 verify limits: z norm, hint encoding, full challenge comparison |
 | `slh_dsa_sha2_openssl` | SLH-DSA-SHA2-128s pure-mode verify vectors from an independent OpenSSL signer |
 | `slh_dsa_sha2_acvp` | Frozen NIST ACVP keyGen and external pure sigVer subset for SLH-DSA-SHA2-128s |
 | `rng_isolation` | Public PQC paths do not call the legacy `randombytes()` hook |
