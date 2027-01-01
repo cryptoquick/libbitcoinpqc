@@ -56,6 +56,15 @@ handful of bytes that might be poorly generated. secp256k1 key generation has
 a separate 32-byte minimum because the input is used directly as its secret
 scalar.
 
+### Never reuse entropy across keys or algorithms
+
+Do not feed the same entropy buffer to two keygen calls, even for different
+algorithms. secp256k1, ML-DSA-44, and SLH-DSA-SHA2-128s each need their own
+independent entropy. The included `entropy_demo` reads **256 bytes** and uses
+two independent 128-byte slices: ML-DSA-44 from `entropy[0..127]` and
+SLH-DSA-SHA2-128s from `entropy[128..255]`. Wipe the buffer after use. Do not
+print entropy to stdout.
+
 ### Key generation determinism
 
 Providing identical entropy produces identical keys. This is by design:
@@ -172,9 +181,11 @@ base their entropy on physical quantum processes.
 
 This walkthrough builds the library from source, acquires entropy from the
 command line, and pipes it into the included `examples/entropy_demo.c`
-program. The demo reads exactly 128 bytes of entropy from **stdin**, then
-generates ML-DSA-44 and SLH-DSA-SHA2-128s key pairs, signs a message with
-each, and verifies the signatures.
+program. The demo reads exactly **256 bytes** of entropy from **stdin**, then
+uses two independent 128-byte slices: ML-DSA-44 from the first 128 bytes and
+SLH-DSA-SHA2-128s from the next 128 bytes. It generates both key pairs, signs
+a message with each, verifies the signatures, and wipes the entropy buffer. It
+does not print raw entropy.
 
 ### Prerequisites
 
@@ -211,31 +222,30 @@ gcc -o /tmp/entropy_demo examples/entropy_demo.c \
 
 ### Step 3: Acquire Entropy and Run
 
-The demo expects exactly 128 bytes of raw entropy on stdin. There are
-several ways to provide it from the command line.
+The demo expects exactly 256 bytes of raw entropy on stdin. Prefer a pipe of
+fresh entropy, or a `mktemp` file with `chmod 600`. Do not reuse one 128-byte
+buffer for both algorithms.
 
 **Option A: `/dev/urandom` (simplest)**
 
-Read 128 bytes from the kernel CSPRNG and pipe them in:
+Read 256 bytes from the kernel CSPRNG and pipe them in:
 
 ```bash
-dd if=/dev/urandom bs=128 count=1 2>/dev/null | /tmp/entropy_demo
+dd if=/dev/urandom bs=256 count=1 2>/dev/null | /tmp/entropy_demo
 ```
 
 **Option B: OpenSSL**
 
-Use `openssl rand` to generate 128 cryptographically secure bytes:
+Use `openssl rand` to generate 256 cryptographically secure bytes:
 
 ```bash
-openssl rand 128 | /tmp/entropy_demo
+openssl rand 256 | /tmp/entropy_demo
 ```
 
-**Option C: `getrandom(2)` via Python one-liner**
-
-Calls the `getrandom` syscall under the hood:
+**Option C: `getrandom(2)`**
 
 ```bash
-python3 -c "import os,sys; sys.stdout.buffer.write(os.urandom(128))" | /tmp/entropy_demo
+dd if=/dev/urandom bs=256 count=1 2>/dev/null | /tmp/entropy_demo
 ```
 
 **Option D: Hardware RNG (`/dev/hwrng`)**
@@ -244,18 +254,16 @@ If the system has a hardware TRNG exposed by the kernel (e.g., Intel
 RDRAND via `rng-tools`, a TPM, or a USB TRNG):
 
 ```bash
-sudo dd if=/dev/hwrng bs=128 count=1 2>/dev/null | /tmp/entropy_demo
+sudo dd if=/dev/hwrng bs=256 count=1 2>/dev/null | /tmp/entropy_demo
 ```
 
 > Note: `/dev/hwrng` requires root or membership in the appropriate group.
 > Not all systems expose this device by default; you may need to load the
 > `rng-core` module or install `rng-tools`.
 
-Expected output (hex values will differ each run):
+Expected output (hex values will differ each run; entropy itself is not printed):
 
 ```
-Entropy (first 16 bytes): 7a3f1c...
-
 ML-DSA-44 key pair generated successfully.
   Public key size: 1312 bytes
   Secret key size: 2560 bytes
@@ -275,18 +283,27 @@ Verification: PASS
 
 ### Step 4: Verify Determinism
 
-Save entropy to a file and feed it to the demo twice. The public key
-bytes will be identical both times:
+Save entropy to a `mktemp` file with mode 600 and feed it to the demo twice.
+The public key bytes will be identical both times:
 
 ```bash
-dd if=/dev/urandom of=/tmp/saved_entropy.bin bs=128 count=1 2>/dev/null
+entropy=$(mktemp)
+chmod 600 "$entropy"
+dd if=/dev/urandom of="$entropy" bs=256 count=1 status=none
 
-/tmp/entropy_demo < /tmp/saved_entropy.bin
-/tmp/entropy_demo < /tmp/saved_entropy.bin
+/tmp/entropy_demo < "$entropy"
+/tmp/entropy_demo < "$entropy"
+rm -f "$entropy"
+```
+
+If an older walkthrough left a secret file at `/tmp/saved_entropy.bin`, remove it:
+
+```bash
+rm -f /tmp/saved_entropy.bin
 ```
 
 ### Cleanup
 
 ```bash
-rm -f /tmp/entropy_demo saved_entropy.bin
+rm -f /tmp/entropy_demo /tmp/saved_entropy.bin
 ```

@@ -58,14 +58,14 @@
 
         libbitcoinpqc = pkgs.stdenv.mkDerivation {
           pname = "libbitcoinpqc";
-          version = "0.1.0";
+          version = "0.6.0";
           inherit src;
 
           nativeBuildInputs = with pkgs; [
             cmake
             ninja
             pkg-config
-          ];
+          ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [binutils];
 
           # Network-free FetchContent: use the flake-pinned secp256k1 tree.
           cmakeFlags = [
@@ -236,7 +236,7 @@
               alejandra
               ripgrep
             ]
-            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [valgrind];
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [valgrind binutils];
 
           shellHook = ''
             echo "libbitcoinpqc dev shell (hermetic)"

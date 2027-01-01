@@ -1,0 +1,31 @@
+#ifndef BITCOIN_PQC_SPX_NAMESPACE_H
+#define BITCOIN_PQC_SPX_NAMESPACE_H
+
+/*
+ * Force-included on SPHINCS+ TUs and src/slh_dsa wrappers so vendored
+ * crypto_sign_* (and leftover unprefixed SHA-2 helpers) do not collide
+ * with libsodium or other PQ libraries. Do not rewrite sphincsplus/ref.
+ */
+
+#define crypto_sign_secretkeybytes bitcoin_pqc_spx_crypto_sign_secretkeybytes
+#define crypto_sign_publickeybytes bitcoin_pqc_spx_crypto_sign_publickeybytes
+#define crypto_sign_bytes bitcoin_pqc_spx_crypto_sign_bytes
+#define crypto_sign_seedbytes bitcoin_pqc_spx_crypto_sign_seedbytes
+#define crypto_sign_seed_keypair bitcoin_pqc_spx_crypto_sign_seed_keypair
+#define crypto_sign_keypair bitcoin_pqc_spx_crypto_sign_keypair
+#define crypto_sign_signature_with_optrand bitcoin_pqc_spx_crypto_sign_signature_with_optrand
+#define crypto_sign_signature bitcoin_pqc_spx_crypto_sign_signature
+#define crypto_sign_verify bitcoin_pqc_spx_crypto_sign_verify
+#define crypto_sign bitcoin_pqc_spx_crypto_sign
+#define crypto_sign_open bitcoin_pqc_spx_crypto_sign_open
+
+#define sha256_inc_init bitcoin_pqc_spx_sha256_inc_init
+#define sha256_inc_blocks bitcoin_pqc_spx_sha256_inc_blocks
+#define sha256_inc_finalize bitcoin_pqc_spx_sha256_inc_finalize
+#define sha256 bitcoin_pqc_spx_sha256
+#define sha512_inc_init bitcoin_pqc_spx_sha512_inc_init
+#define sha512_inc_blocks bitcoin_pqc_spx_sha512_inc_blocks
+#define sha512_inc_finalize bitcoin_pqc_spx_sha512_inc_finalize
+#define sha512 bitcoin_pqc_spx_sha512
+
+#endif /* BITCOIN_PQC_SPX_NAMESPACE_H */

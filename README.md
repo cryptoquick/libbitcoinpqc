@@ -31,6 +31,7 @@ Post-quantum signatures are a **separate effort** from [BIP 360](https://github.
 - Random data is required for key generation, but not for signing. All signatures are deterministic from the message and secret key (see [docs/user_provided_entropy.md](docs/user_provided_entropy.md#signing-determinism)).
 - The implementations are based on reference code from the NIST PQC standardization process and are not production-hardened.
 - Care should be taken to securely manage secret keys in applications.
+- Never reuse one entropy buffer across different keys or algorithms (secp256k1, ML-DSA, SLH-DSA). Independent keys need independent entropy.
 
 See [SECURITY.md](SECURITY.md) for vulnerability reporting and for which revisions verify OpenSSL SLH-DSA signatures.
 
@@ -218,7 +219,7 @@ To also build the entropy demo example:
 ```bash
 cmake -S . -B build -DBUILD_EXAMPLES=ON
 cmake --build build
-./build/bin/entropy_demo < /path/to/128_bytes_entropy.bin
+dd if=/dev/urandom bs=256 count=1 2>/dev/null | ./build/bin/entropy_demo
 ```
 
 ## C API Usage

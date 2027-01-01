@@ -6,11 +6,11 @@ Email security@surmount.systems. Do not open a public issue for a problem that i
 
 ## Scope
 
-This C library's key generation, signing, and verification for secp256k1 Schnorr, ML-DSA-44, and SLH-DSA-SHA2-128s are in scope. The bindings repository is out of scope. The code is reference code. The algorithms are specified by FIPS 204 and FIPS 205. This library is not a certified module.
+This C library's key generation, signing, and verification for secp256k1 Schnorr, ML-DSA-44, and SLH-DSA-SHA2-128s are in scope. Supported bindings and published packages (crates.io, PyPI, npm) are in scope. The code is reference code. The algorithms are specified by BIP 340, FIPS 204, and FIPS 205. This library is not a certified module.
 
 ## Supported revisions
 
-There is no release series. Revision 053e954534b13c1dbdc8ef4f9ae4d93bb301bab6 does not verify OpenSSL SLH-DSA-SHA2-128s pure-mode signatures. A tree that contains the pure-mode prefix and the FIPS 205 FORS index line does, as locked by tests/slh_dsa_sha2_openssl.c.
+Only the latest release (0.6.0 and later) is supported and there is no long-term support series. Revision 053e954534b13c1dbdc8ef4f9ae4d93bb301bab6 does not verify OpenSSL SLH-DSA-SHA2-128s pure-mode signatures. A tree that contains the pure-mode prefix and the FIPS 205 FORS index line does, as locked by tests/slh_dsa_sha2_openssl.c.
 
 ## SLH-DSA on 053e954
 
@@ -32,7 +32,7 @@ A FIPS 205 verifier and that pre-fix library do not accept each other's SLH-DSA 
 
 ## Entropy and deterministic signatures
 
-Callers supply entropy. The README requires 128 bytes of entropy for key generation. See docs/user_provided_entropy.md. Signing does not draw fresh randomness. slh_dsa_derandomize hashes the raw message. That domain byte is not the FIPS prefix. Do not expect byte-identical signatures from an OpenSSL hedged signer.
+Callers supply entropy. Key generation needs 32 bytes of caller entropy for secp256k1 Schnorr and 128 bytes for ML-DSA-44 and SLH-DSA-SHA2-128s. See docs/user_provided_entropy.md. Never reuse one entropy buffer across different keys or algorithms. Independent keys need independent entropy. The entropy_demo reads 256 bytes and uses two independent 128-byte slices. Do not dump entropy to stdout. Wipe buffers after use. Do not leave secret files in /tmp; if you created /tmp/saved_entropy.bin, remove it with `rm -f /tmp/saved_entropy.bin`. Prefer `mktemp` and `chmod 600`, or pipe entropy without writing a file. Signing does not draw fresh randomness. slh_dsa_derandomize hashes the raw message. That domain byte is not the FIPS prefix. Do not expect byte-identical signatures from an OpenSSL hedged signer.
 
 ## Already public
 

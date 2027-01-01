@@ -1,0 +1,16 @@
+_bitcoin_pqc_public_key_size
+_bitcoin_pqc_secret_key_size
+_bitcoin_pqc_signature_size
+_bitcoin_pqc_keygen
+_bitcoin_pqc_keypair_free
+_bitcoin_pqc_sign
+_bitcoin_pqc_signature_free
+_bitcoin_pqc_verify
+_ml_dsa_44_keygen
+_ml_dsa_44_sign
+_ml_dsa_44_verify
+_ml_dsa_derandomize
+_slh_dsa_sha2_128s_keygen
+_slh_dsa_sha2_128s_sign
+_slh_dsa_sha2_128s_verify
+_slh_dsa_derandomize

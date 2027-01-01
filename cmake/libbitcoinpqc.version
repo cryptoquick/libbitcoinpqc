@@ -1,0 +1,21 @@
+{
+  global:
+    bitcoin_pqc_public_key_size;
+    bitcoin_pqc_secret_key_size;
+    bitcoin_pqc_signature_size;
+    bitcoin_pqc_keygen;
+    bitcoin_pqc_keypair_free;
+    bitcoin_pqc_sign;
+    bitcoin_pqc_signature_free;
+    bitcoin_pqc_verify;
+    ml_dsa_44_keygen;
+    ml_dsa_44_sign;
+    ml_dsa_44_verify;
+    ml_dsa_derandomize;
+    slh_dsa_sha2_128s_keygen;
+    slh_dsa_sha2_128s_sign;
+    slh_dsa_sha2_128s_verify;
+    slh_dsa_derandomize;
+  local:
+    *;
+};

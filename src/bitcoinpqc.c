@@ -195,6 +195,11 @@ bitcoin_pqc_error_t bitcoin_pqc_sign(
         return BITCOIN_PQC_ERROR_BAD_ARG;
     }
 
+    if (algorithm == BITCOIN_PQC_SECP256K1_SCHNORR &&
+        message_size != SECP256K1_SCHNORR_MESSAGE_SIZE) {
+        return BITCOIN_PQC_ERROR_BAD_ARG;
+    }
+
     // Allocate signature buffer
     uint8_t *sig = malloc(sig_size);
     if (!sig) {
@@ -207,10 +212,6 @@ bitcoin_pqc_error_t bitcoin_pqc_sign(
 
     switch (algorithm) {
         case BITCOIN_PQC_SECP256K1_SCHNORR:
-            if (message_size < 32) {
-                free(sig);
-                return BITCOIN_PQC_ERROR_BAD_ARG;
-            }
             DEBUG_PRINT("bitcoin_pqc_sign: Calling secp256k1_schnorr_sign\n");
             result = secp256k1_schnorr_sign(sig, &actual_sig_len, secret_key, message, message_size);
             break;
@@ -225,6 +226,7 @@ bitcoin_pqc_error_t bitcoin_pqc_sign(
                                            secret_key);
             break;
         default:
+            bitcoin_pqc_secure_zero(sig, sig_size);
             free(sig);
             DEBUG_PRINT("bitcoin_pqc_sign: Unsupported algorithm %d\n", algorithm);
             return BITCOIN_PQC_ERROR_NOT_IMPLEMENTED;
@@ -234,6 +236,7 @@ bitcoin_pqc_error_t bitcoin_pqc_sign(
            result, actual_sig_len);
 
     if (result != 0) {
+        bitcoin_pqc_secure_zero(sig, sig_size);
         free(sig);
         if (algorithm == BITCOIN_PQC_SECP256K1_SCHNORR) {
             if (result == SECP256K1_SCHNORR_ERR_ARG) {
@@ -315,8 +318,8 @@ bitcoin_pqc_error_t bitcoin_pqc_verify(
     int result;
     switch (algorithm) {
         case BITCOIN_PQC_SECP256K1_SCHNORR:
-            if (message_size < 32) {
-                DEBUG_PRINT("bitcoin_pqc_verify: Schnorr message too short\n");
+            if (message_size != SECP256K1_SCHNORR_MESSAGE_SIZE) {
+                DEBUG_PRINT("bitcoin_pqc_verify: Schnorr message size must be exactly 32\n");
                 return BITCOIN_PQC_ERROR_BAD_ARG;
             }
             DEBUG_PRINT("bitcoin_pqc_verify: Calling secp256k1_schnorr_verify\n");
