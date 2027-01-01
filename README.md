@@ -185,6 +185,8 @@ cd build
 ctest -V
 ```
 
+Named tests are contracts.
+
 Registered tests cover:
 
 | Test | Coverage |
@@ -196,6 +198,11 @@ Registered tests cover:
 | `slh_dsa_sha2_openssl` | SLH-DSA-SHA2-128s pure-mode verify vectors from an independent OpenSSL signer |
 | `slh_dsa_sha2_acvp` | Frozen NIST ACVP keyGen and external pure sigVer subset for SLH-DSA-SHA2-128s |
 | `rng_isolation` | Public PQC paths do not call the legacy `randombytes()` hook |
+| `symbol_exports` | ELF `nm -D --defined-only` / Darwin `nm -gU` allowlist of 16 C ABI names; no unprefixed `crypto_sign_*` on the DSO or archive |
+| `symbol_exports_nm_nonzero` | `symbol_exports` driver rejects a non-zero `nm`/`pclose` status even when the printed names are the 16 ABI symbols |
+| `symbol_export_macho_parser_valid` | Mach-O `_T` and clean archive fixtures parse and pass the allowlist |
+| `symbol_export_macho_parser_invalid` | Extra `S`/`D`, missing `_`, `__name`, missing ABI, extra export, `_crypto_sign_*` and `crypto_sign_*` dylib leaks, unknown nm types `C`/`I`, and archive leaks are rejected |
+| `crypto_sign_interposition` | Hidden `crypto_sign_*` are not interposed from a preloaded decoy (Linux) |
 
 The `slh_dsa_sha2_api` suite specifically checks:
 

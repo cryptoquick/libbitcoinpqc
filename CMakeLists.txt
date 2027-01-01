@@ -281,20 +281,86 @@ if(BUILD_TESTS)
     )
     add_test(NAME c_api_safety COMMAND c_api_safety_test)
 
-    if(UNIX AND NOT APPLE)
+    add_executable(symbol_export_macho_parser_test
+        tests/symbol_export_macho_parser_test.c
+        tests/symbol_export_nm.c)
+    target_include_directories(symbol_export_macho_parser_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME symbol_export_macho_parser_valid
+        COMMAND symbol_export_macho_parser_test --valid)
+    add_test(NAME symbol_export_macho_parser_invalid
+        COMMAND symbol_export_macho_parser_test --invalid)
+
+    if(UNIX)
         find_program(BITCOINPQC_NM nm)
         if(NOT BITCOINPQC_NM)
-            message(FATAL_ERROR "nm is required for symbol_exports (install binutils)")
+            message(FATAL_ERROR "nm is required for symbol_exports")
         endif()
-        add_executable(symbol_export_test tests/symbol_export_test.c)
+        if(APPLE)
+            set(BITCOINPQC_NM_FORMAT_VALUE 1)
+            set(BITCOINPQC_NM_DSO_ARGS_VALUE "-gU")
+            set(BITCOINPQC_NM_ARCHIVE_ARGS_VALUE "-U")
+        else()
+            set(BITCOINPQC_NM_FORMAT_VALUE 0)
+            set(BITCOINPQC_NM_DSO_ARGS_VALUE "-D --defined-only")
+            set(BITCOINPQC_NM_ARCHIVE_ARGS_VALUE "--defined-only")
+        endif()
+        add_executable(symbol_export_test
+            tests/symbol_export_test.c
+            tests/symbol_export_nm.c)
         add_dependencies(symbol_export_test bitcoinpqc bitcoinpqc_shared)
+        target_include_directories(symbol_export_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_compile_definitions(symbol_export_test PRIVATE
             "BITCOINPQC_SHARED_LIB=\"$<TARGET_FILE:bitcoinpqc_shared>\""
             "BITCOINPQC_STATIC_LIB=\"$<TARGET_FILE:bitcoinpqc>\""
             "BITCOINPQC_NM=\"${BITCOINPQC_NM}\""
+            BITCOINPQC_NM_FORMAT=${BITCOINPQC_NM_FORMAT_VALUE}
+            "BITCOINPQC_NM_DSO_ARGS=\"${BITCOINPQC_NM_DSO_ARGS_VALUE}\""
+            "BITCOINPQC_NM_ARCHIVE_ARGS=\"${BITCOINPQC_NM_ARCHIVE_ARGS_VALUE}\""
         )
         add_test(NAME symbol_exports COMMAND symbol_export_test)
 
+        # Driver-level: nm/pclose non-zero must fail even when nm prints the
+        # 16-name allowlist. Dummy library paths; bitcoinpqc_nm_fail is nm.
+        set(_nm_fail_dummy_so
+            "${CMAKE_CURRENT_BINARY_DIR}/nm_fail_dummy.so")
+        set(_nm_fail_dummy_a
+            "${CMAKE_CURRENT_BINARY_DIR}/nm_fail_dummy.a")
+        file(WRITE ${_nm_fail_dummy_so} "")
+        file(WRITE ${_nm_fail_dummy_a} "")
+        add_executable(bitcoinpqc_nm_fail
+            tests/symbol_export_nm_fail.c
+            tests/symbol_export_nm.c)
+        target_include_directories(bitcoinpqc_nm_fail PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_definitions(bitcoinpqc_nm_fail PRIVATE
+            BITCOINPQC_NM_FORMAT=${BITCOINPQC_NM_FORMAT_VALUE})
+        add_executable(symbol_export_test_nm_fail
+            tests/symbol_export_test.c
+            tests/symbol_export_nm.c)
+        target_include_directories(symbol_export_test_nm_fail PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_definitions(symbol_export_test_nm_fail PRIVATE
+            "BITCOINPQC_SHARED_LIB=\"${_nm_fail_dummy_so}\""
+            "BITCOINPQC_STATIC_LIB=\"${_nm_fail_dummy_a}\""
+            "BITCOINPQC_NM=\"$<TARGET_FILE:bitcoinpqc_nm_fail>\""
+            BITCOINPQC_NM_FORMAT=${BITCOINPQC_NM_FORMAT_VALUE}
+            "BITCOINPQC_NM_DSO_ARGS=\"${BITCOINPQC_NM_DSO_ARGS_VALUE}\""
+            "BITCOINPQC_NM_ARCHIVE_ARGS=\"${BITCOINPQC_NM_ARCHIVE_ARGS_VALUE}\""
+        )
+        add_dependencies(symbol_export_test_nm_fail bitcoinpqc_nm_fail)
+        add_executable(symbol_exports_nm_nonzero_test
+            tests/symbol_exports_nm_nonzero_test.c)
+        target_compile_definitions(symbol_exports_nm_nonzero_test PRIVATE
+            "BITCOINPQC_NM_FAIL_DRIVER=\"$<TARGET_FILE:symbol_export_test_nm_fail>\"")
+        add_dependencies(symbol_exports_nm_nonzero_test
+            symbol_export_test_nm_fail)
+        add_test(NAME symbol_exports_nm_nonzero
+            COMMAND symbol_exports_nm_nonzero_test)
+    endif()
+
+    if(UNIX AND NOT APPLE)
         set(_bitcoinpqc_sanitizer_flags
             "${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}")
         if(_bitcoinpqc_sanitizer_flags MATCHES "fsanitize")

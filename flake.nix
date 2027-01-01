@@ -61,11 +61,13 @@
           version = "0.6.0";
           inherit src;
 
-          nativeBuildInputs = with pkgs; [
-            cmake
-            ninja
-            pkg-config
-          ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [binutils];
+          nativeBuildInputs = with pkgs;
+            [
+              cmake
+              ninja
+              pkg-config
+            ]
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [binutils];
 
           # Network-free FetchContent: use the flake-pinned secp256k1 tree.
           cmakeFlags = [

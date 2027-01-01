@@ -1,109 +1,45 @@
 /*
- * Assert the shared library DSO exports only the documented C ABI and that
- * neither the DSO nor the static archive defines unprefixed crypto_sign_*.
- *
- * Runs GNU nm on the built libraries. Linux-only.
+ * ABI surface: nm of libbitcoinpqc.so / .dylib must match
+ * cmake/libbitcoinpqc.exported_symbols (16 C ABI names). ELF extras are
+ * function types only; Mach-O extras include defined data. Unprefixed
+ * crypto_sign_* must not appear as defined symbols in the shared object or
+ * static archive.
  */
+
+#include "symbol_export_nm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #ifndef BITCOINPQC_SHARED_LIB
-#error "BITCOINPQC_SHARED_LIB must be defined to the libbitcoinpqc.so path"
+#error "BITCOINPQC_SHARED_LIB must be defined"
 #endif
 #ifndef BITCOINPQC_STATIC_LIB
-#error "BITCOINPQC_STATIC_LIB must be defined to the libbitcoinpqc.a path"
+#error "BITCOINPQC_STATIC_LIB must be defined"
 #endif
 #ifndef BITCOINPQC_NM
-#error "BITCOINPQC_NM must be defined to the nm executable"
+#error "BITCOINPQC_NM must be defined"
+#endif
+#ifndef BITCOINPQC_NM_FORMAT
+#error "BITCOINPQC_NM_FORMAT must be defined"
+#endif
+#ifndef BITCOINPQC_NM_DSO_ARGS
+#if BITCOINPQC_NM_FORMAT == 1
+#define BITCOINPQC_NM_DSO_ARGS "-gU"
+#else
+#define BITCOINPQC_NM_DSO_ARGS "-D --defined-only"
+#endif
+#endif
+#ifndef BITCOINPQC_NM_ARCHIVE_ARGS
+#if BITCOINPQC_NM_FORMAT == 1
+#define BITCOINPQC_NM_ARCHIVE_ARGS "-U"
+#else
+#define BITCOINPQC_NM_ARCHIVE_ARGS "--defined-only"
+#endif
 #endif
 
-static const char *const k_allowed[] = {
-    "bitcoin_pqc_public_key_size",
-    "bitcoin_pqc_secret_key_size",
-    "bitcoin_pqc_signature_size",
-    "bitcoin_pqc_keygen",
-    "bitcoin_pqc_keypair_free",
-    "bitcoin_pqc_sign",
-    "bitcoin_pqc_signature_free",
-    "bitcoin_pqc_verify",
-    "ml_dsa_44_keygen",
-    "ml_dsa_44_sign",
-    "ml_dsa_44_verify",
-    "ml_dsa_derandomize",
-    "slh_dsa_sha2_128s_keygen",
-    "slh_dsa_sha2_128s_sign",
-    "slh_dsa_sha2_128s_verify",
-    "slh_dsa_derandomize",
-};
-
-#define N_ALLOWED ((int)(sizeof(k_allowed) / sizeof(k_allowed[0])))
-
 static int failures;
-
-static int is_linker_bookkeeping(const char *name) {
-    static const char *const bookkeeping[] = {
-        "_init",
-        "_fini",
-        "_edata",
-        "_end",
-        "__bss_start",
-        "__bss_start__",
-        "__bss_end__",
-        "__end__",
-        "__TMC_END__",
-        "_GLOBAL_OFFSET_TABLE_",
-        "__abi_tag",
-    };
-    size_t i;
-    for (i = 0; i < sizeof(bookkeeping) / sizeof(bookkeeping[0]); i++) {
-        if (strcmp(name, bookkeeping[i]) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int is_allowed(const char *name) {
-    int i;
-    for (i = 0; i < N_ALLOWED; i++) {
-        if (strcmp(name, k_allowed[i]) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int is_unprefixed_crypto_sign(const char *name) {
-    const char *n = name;
-    if (n[0] == '_') {
-        n++;
-    }
-    return strncmp(n, "crypto_sign", 11) == 0;
-}
-
-static int is_function_type(char type) {
-    return type == 'T' || type == 't' || type == 'W' || type == 'w';
-}
-
-static int is_defined_type(char type) {
-    return is_function_type(type) || type == 'D' || type == 'd' ||
-           type == 'B' || type == 'b' || type == 'R' || type == 'r' ||
-           type == 'A';
-}
-
-/* Strip an optional leading underscore and any @VERSION / @@VERSION suffix. */
-static void normalize_name(char *name) {
-    char *at;
-    if (name[0] == '_') {
-        memmove(name, name + 1, strlen(name));
-    }
-    at = strchr(name, '@');
-    if (at != NULL) {
-        *at = '\0';
-    }
-}
 
 static FILE *open_nm(const char *args, const char *path) {
     char cmd[4096];
@@ -111,111 +47,116 @@ static FILE *open_nm(const char *args, const char *path) {
     int n = snprintf(cmd, sizeof(cmd), "%s %s %s", BITCOINPQC_NM, args, path);
     if (n < 0 || (size_t)n >= sizeof(cmd)) {
         fprintf(stderr, "FAIL: nm command too long\n");
+        failures++;
         return NULL;
     }
     fp = popen(cmd, "r");
     if (fp == NULL) {
         fprintf(stderr, "FAIL: popen nm failed: %s\n", cmd);
+        failures++;
     }
     return fp;
 }
 
-static int scan_crypto_sign_defined(const char *label, const char *nm_args,
-                                    const char *path) {
+static bitcoinpqc_nm_symbol *collect_symbols(FILE *fp, size_t *n_out) {
     char line[1024];
-    FILE *fp = open_nm(nm_args, path);
-    int hits = 0;
+    size_t cap = 256;
+    size_t n = 0;
+    bitcoinpqc_nm_symbol *syms;
+    enum bitcoinpqc_nm_format format =
+        (enum bitcoinpqc_nm_format)BITCOINPQC_NM_FORMAT;
+
+    *n_out = 0;
     if (fp == NULL) {
+        return NULL;
+    }
+    syms = malloc(cap * sizeof(*syms));
+    if (syms == NULL) {
+        fprintf(stderr, "FAIL: malloc nm symbols\n");
         failures++;
-        return -1;
+        return NULL;
     }
     while (fgets(line, sizeof(line), fp) != NULL) {
-        unsigned long addr;
-        char type;
-        char name[512];
-        if (sscanf(line, "%lx %c %511s", &addr, &type, name) != 3) {
-            continue;
+        if (n == cap) {
+            bitcoinpqc_nm_symbol *grown;
+            cap *= 2;
+            grown = realloc(syms, cap * sizeof(*syms));
+            if (grown == NULL) {
+                fprintf(stderr, "FAIL: realloc nm symbols\n");
+                failures++;
+                free(syms);
+                *n_out = 0;
+                return NULL;
+            }
+            syms = grown;
         }
-        if (!is_defined_type(type)) {
-            continue;
-        }
-        normalize_name(name);
-        if (is_unprefixed_crypto_sign(name)) {
-            fprintf(stderr, "FAIL: %s defines unprefixed %c %s\n", label, type,
-                    name);
-            hits++;
-            failures++;
+        if (bitcoinpqc_nm_parse_line(line, format, &syms[n]) == 1) {
+            n++;
         }
     }
-    if (pclose(fp) != 0) {
-        fprintf(stderr, "FAIL: nm exited non-zero on %s\n", path);
-        failures++;
-        return -1;
-    }
-    return hits;
+    *n_out = n;
+    return syms;
 }
 
-static int scan_dso_allowlist(const char *path) {
-    char line[1024];
-    FILE *fp;
-    int seen[N_ALLOWED];
-    int i;
-    memset(seen, 0, sizeof(seen));
-    fp = open_nm("-D --defined-only", path);
-    if (fp == NULL) {
-        failures++;
-        return -1;
+static void report_crypto_sign(const char *label, const bitcoinpqc_nm_symbol *syms,
+                               size_t n) {
+    size_t i;
+    if (syms == NULL) {
+        return;
     }
-    while (fgets(line, sizeof(line), fp) != NULL) {
-        unsigned long addr;
-        char type;
-        char name[512];
-        if (sscanf(line, "%lx %c %511s", &addr, &type, name) != 3) {
+    for (i = 0; i < n; i++) {
+        if (!bitcoinpqc_nm_is_macho_defined_type(syms[i].type) &&
+            !bitcoinpqc_nm_is_elf_defined_type(syms[i].type)) {
             continue;
         }
-        if (!is_function_type(type)) {
-            continue;
-        }
-        normalize_name(name);
-        if (is_linker_bookkeeping(name)) {
-            continue;
-        }
-        if (!is_allowed(name)) {
-            fprintf(stderr, "FAIL: extra DSO function %c %s\n", type, name);
-            failures++;
-            continue;
-        }
-        for (i = 0; i < N_ALLOWED; i++) {
-            if (strcmp(name, k_allowed[i]) == 0) {
-                seen[i] = 1;
-                break;
-            }
-        }
-    }
-    if (pclose(fp) != 0) {
-        fprintf(stderr, "FAIL: nm -D exited non-zero on %s\n", path);
-        failures++;
-        return -1;
-    }
-    for (i = 0; i < N_ALLOWED; i++) {
-        if (!seen[i]) {
-            fprintf(stderr, "FAIL: missing DSO export %s\n", k_allowed[i]);
+        if (bitcoinpqc_nm_is_unprefixed_crypto_sign(syms[i].abi_name)) {
+            fprintf(stderr, "FAIL: %s defines unprefixed %c %s\n", label,
+                    syms[i].type, syms[i].abi_name);
             failures++;
         }
     }
-    return 0;
 }
 
 int main(void) {
     const char *so_path = BITCOINPQC_SHARED_LIB;
     const char *a_path = BITCOINPQC_STATIC_LIB;
+    FILE *fp;
+    bitcoinpqc_nm_symbol *dso = NULL;
+    bitcoinpqc_nm_symbol *ar = NULL;
+    size_t ndso = 0;
+    size_t nar = 0;
+    enum bitcoinpqc_nm_format format =
+        (enum bitcoinpqc_nm_format)BITCOINPQC_NM_FORMAT;
+    int rc;
 
     printf("symbol_exports: shared %s\n", so_path);
     printf("symbol_exports: static %s\n", a_path);
 
-    scan_crypto_sign_defined("libbitcoinpqc.so", "-D --defined-only", so_path);
-    scan_dso_allowlist(so_path);
-    scan_crypto_sign_defined("libbitcoinpqc.a", "--defined-only", a_path);
+    fp = open_nm(BITCOINPQC_NM_DSO_ARGS, so_path);
+    if (fp != NULL) {
+        dso = collect_symbols(fp, &ndso);
+        rc = pclose(fp);
+        if (rc != 0) {
+            fprintf(stderr, "FAIL: nm exited non-zero on %s\n", so_path);
+            failures++;
+        }
+    }
+    report_crypto_sign("libbitcoinpqc.so", dso, ndso);
+    failures += bitcoinpqc_nm_check_dso_allowlist(dso, ndso, format);
+
+    fp = open_nm(BITCOINPQC_NM_ARCHIVE_ARGS, a_path);
+    if (fp != NULL) {
+        ar = collect_symbols(fp, &nar);
+        rc = pclose(fp);
+        if (rc != 0) {
+            fprintf(stderr, "FAIL: nm exited non-zero on %s\n", a_path);
+            failures++;
+        }
+    }
+    failures += bitcoinpqc_nm_check_archive_crypto_sign_leaks(ar, nar);
+
+    free(dso);
+    free(ar);
 
     if (failures != 0) {
         fprintf(stderr, "symbol_exports: %d failure(s)\n", failures);
