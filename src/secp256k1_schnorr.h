@@ -12,6 +12,8 @@
 #define SECP256K1_SCHNORR_ERR_KEY -2
 #define SECP256K1_SCHNORR_ERR_SIG -3
 
+#define SECP256K1_SCHNORR_MESSAGE_SIZE 32
+
 int secp256k1_schnorr_keygen(
     uint8_t *pk,
     uint8_t *sk,

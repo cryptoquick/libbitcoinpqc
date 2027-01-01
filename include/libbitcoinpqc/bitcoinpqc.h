@@ -22,6 +22,8 @@ extern "C" {
 #include <stddef.h>
 #include <stdint.h>
 
+#include "export.h"
+
 /* Algorithm identifiers */
 typedef enum {
     BITCOIN_PQC_SECP256K1_SCHNORR = 0,  /* BIP 340 Schnorr + X-Only */
@@ -64,7 +66,7 @@ typedef struct {
  * @param algorithm The algorithm identifier
  * @return The size in bytes, or 0 if the algorithm is not supported
  */
-size_t bitcoin_pqc_public_key_size(bitcoin_pqc_algorithm_t algorithm);
+BITCOIN_PQC_API size_t bitcoin_pqc_public_key_size(bitcoin_pqc_algorithm_t algorithm);
 
 /**
  * @brief Get the secret key size for an algorithm
@@ -72,7 +74,7 @@ size_t bitcoin_pqc_public_key_size(bitcoin_pqc_algorithm_t algorithm);
  * @param algorithm The algorithm identifier
  * @return The size in bytes, or 0 if the algorithm is not supported
  */
-size_t bitcoin_pqc_secret_key_size(bitcoin_pqc_algorithm_t algorithm);
+BITCOIN_PQC_API size_t bitcoin_pqc_secret_key_size(bitcoin_pqc_algorithm_t algorithm);
 
 /**
  * @brief Get the signature size for an algorithm
@@ -80,7 +82,7 @@ size_t bitcoin_pqc_secret_key_size(bitcoin_pqc_algorithm_t algorithm);
  * @param algorithm The algorithm identifier
  * @return The size in bytes, or 0 if the algorithm is not supported
  */
-size_t bitcoin_pqc_signature_size(bitcoin_pqc_algorithm_t algorithm);
+BITCOIN_PQC_API size_t bitcoin_pqc_signature_size(bitcoin_pqc_algorithm_t algorithm);
 
 /**
  * @brief Generate a key pair
@@ -91,9 +93,13 @@ size_t bitcoin_pqc_signature_size(bitcoin_pqc_algorithm_t algorithm);
  * @param random_data_size Size of random data:
  *     - BITCOIN_PQC_SECP256K1_SCHNORR: must be >= 32 bytes (first 32 used as secret key)
  *     - PQC algorithms: must be >= 128 bytes
+ *
+ * Never reuse one entropy buffer across different keys or algorithms
+ * (secp256k1, ML-DSA, SLH-DSA). Independent keys need independent entropy.
+ *
  * @return BITCOIN_PQC_OK on success, error code otherwise
  */
-bitcoin_pqc_error_t bitcoin_pqc_keygen(
+BITCOIN_PQC_API bitcoin_pqc_error_t bitcoin_pqc_keygen(
     bitcoin_pqc_algorithm_t algorithm,
     bitcoin_pqc_keypair_t *keypair,
     const uint8_t *random_data,
@@ -105,7 +111,7 @@ bitcoin_pqc_error_t bitcoin_pqc_keygen(
  *
  * @param keypair The keypair to free
  */
-void bitcoin_pqc_keypair_free(bitcoin_pqc_keypair_t *keypair);
+BITCOIN_PQC_API void bitcoin_pqc_keypair_free(bitcoin_pqc_keypair_t *keypair);
 
 /**
  * @brief Sign a message
@@ -115,13 +121,12 @@ void bitcoin_pqc_keypair_free(bitcoin_pqc_keypair_t *keypair);
  * @param secret_key_size Size of the secret key
  * @param message The message to sign
  * @param message_size Size of the message:
- *     - BITCOIN_PQC_SECP256K1_SCHNORR: must be >= 32 bytes; first 32 used as
- *       pre-hashed message (BIP 340)
+ *     - BITCOIN_PQC_SECP256K1_SCHNORR: requires an exact 32-byte message
  *     - PQC algorithms: raw message of any length
  * @param signature Pointer to signature structure to populate
  * @return BITCOIN_PQC_OK on success, error code otherwise
  */
-bitcoin_pqc_error_t bitcoin_pqc_sign(
+BITCOIN_PQC_API bitcoin_pqc_error_t bitcoin_pqc_sign(
     bitcoin_pqc_algorithm_t algorithm,
     const uint8_t *secret_key,
     size_t secret_key_size,
@@ -135,7 +140,7 @@ bitcoin_pqc_error_t bitcoin_pqc_sign(
  *
  * @param signature The signature to free
  */
-void bitcoin_pqc_signature_free(bitcoin_pqc_signature_t *signature);
+BITCOIN_PQC_API void bitcoin_pqc_signature_free(bitcoin_pqc_signature_t *signature);
 
 /**
  * @brief Verify a signature
@@ -145,14 +150,13 @@ void bitcoin_pqc_signature_free(bitcoin_pqc_signature_t *signature);
  * @param public_key_size Size of the public key
  * @param message The message to verify
  * @param message_size Size of the message:
- *     - BITCOIN_PQC_SECP256K1_SCHNORR: must be >= 32 bytes; first 32 used as
- *       pre-hashed message (BIP 340)
+ *     - BITCOIN_PQC_SECP256K1_SCHNORR: requires an exact 32-byte message
  *     - PQC algorithms: raw message of any length
  * @param signature The signature to verify
  * @param signature_size Size of the signature
  * @return BITCOIN_PQC_OK if signature is valid, error code otherwise
  */
-bitcoin_pqc_error_t bitcoin_pqc_verify(
+BITCOIN_PQC_API bitcoin_pqc_error_t bitcoin_pqc_verify(
     bitcoin_pqc_algorithm_t algorithm,
     const uint8_t *public_key,
     size_t public_key_size,
@@ -161,6 +165,22 @@ bitcoin_pqc_error_t bitcoin_pqc_verify(
     const uint8_t *signature,
     size_t signature_size
 );
+
+/**
+ * Wipe len bytes at ptr. Not a DSO export; static inline in this header.
+ */
+#ifndef BITCOIN_PQC_SECURE_ZERO_DEFINED
+#define BITCOIN_PQC_SECURE_ZERO_DEFINED
+static inline void bitcoin_pqc_secure_zero(void *ptr, size_t len) {
+    if (!ptr || len == 0) {
+        return;
+    }
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    while (len--) {
+        *p++ = 0;
+    }
+}
+#endif
 
 /* Algorithm-specific header includes */
 #include "ml_dsa.h"

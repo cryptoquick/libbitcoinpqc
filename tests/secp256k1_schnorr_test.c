@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <libbitcoinpqc/bitcoinpqc.h>
+#include "secp256k1_schnorr.h"
 
 #include "vectors/secp256k1_bip340_vectors.h"
 
@@ -35,16 +36,6 @@ static int hex_to_bytes(const char *hex, uint8_t *out, size_t out_len) {
     }
 
     return 0;
-}
-
-static int mem_eq_hex(const uint8_t *bytes, size_t len, const char *hex) {
-    uint8_t expected[64];
-
-    if (len > sizeof(expected) || hex_to_bytes(hex, expected, len) != 0) {
-        return 0;
-    }
-
-    return memcmp(bytes, expected, len) == 0;
 }
 
 static void test_bip340_row0_e2e(void) {
@@ -126,6 +117,342 @@ static void test_bip340_row0_e2e(void) {
                 "test_bip340_row0_e2e: verify fails for tampered message");
 
     bitcoin_pqc_signature_free(&signature);
+    bitcoin_pqc_keypair_free(&keypair);
+}
+
+static int keygen_row0(bitcoin_pqc_keypair_t *keypair, const char *test_name) {
+    bitcoin_pqc_error_t err = bitcoin_pqc_keygen(
+        BITCOIN_PQC_SECP256K1_SCHNORR,
+        keypair,
+        SECP256K1_BIP340_ROW0_SECRET,
+        sizeof(SECP256K1_BIP340_ROW0_SECRET)
+    );
+    expect_true(err == BITCOIN_PQC_OK, test_name);
+    return err == BITCOIN_PQC_OK;
+}
+
+static bitcoin_pqc_error_t sign_message(
+    const bitcoin_pqc_keypair_t *keypair,
+    const uint8_t *message,
+    size_t message_size,
+    bitcoin_pqc_signature_t *signature
+) {
+    return bitcoin_pqc_sign(
+        BITCOIN_PQC_SECP256K1_SCHNORR,
+        keypair->secret_key,
+        keypair->secret_key_size,
+        message,
+        message_size,
+        signature
+    );
+}
+
+static bitcoin_pqc_error_t verify_message(
+    const bitcoin_pqc_keypair_t *keypair,
+    const uint8_t *message,
+    size_t message_size,
+    const uint8_t *signature,
+    size_t signature_size
+) {
+    return bitcoin_pqc_verify(
+        BITCOIN_PQC_SECP256K1_SCHNORR,
+        keypair->public_key,
+        keypair->public_key_size,
+        message,
+        message_size,
+        signature,
+        signature_size
+    );
+}
+
+static void expect_sign_rejects_len(size_t message_size, const char *test_name) {
+    uint8_t message[64];
+    bitcoin_pqc_keypair_t keypair;
+    bitcoin_pqc_signature_t signature;
+    bitcoin_pqc_error_t err;
+
+    memset(message, 0xCD, sizeof(message));
+    memset(&signature, 0, sizeof(signature));
+
+    if (!keygen_row0(&keypair, test_name)) {
+        return;
+    }
+
+    err = sign_message(&keypair, message, message_size, &signature);
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG, test_name);
+    if (err == BITCOIN_PQC_OK) {
+        bitcoin_pqc_signature_free(&signature);
+    }
+    bitcoin_pqc_keypair_free(&keypair);
+}
+
+static int sign_prefix32(
+    bitcoin_pqc_keypair_t *keypair,
+    bitcoin_pqc_signature_t *signature,
+    const char *test_name
+) {
+    bitcoin_pqc_error_t err;
+
+    memset(signature, 0, sizeof(*signature));
+    if (!keygen_row0(keypair, test_name)) {
+        return 0;
+    }
+
+    err = sign_message(
+        keypair,
+        SECP256K1_BIP340_ROW0_MESSAGE,
+        sizeof(SECP256K1_BIP340_ROW0_MESSAGE),
+        signature
+    );
+    expect_true(err == BITCOIN_PQC_OK, test_name);
+    if (err != BITCOIN_PQC_OK) {
+        bitcoin_pqc_keypair_free(keypair);
+        return 0;
+    }
+    return 1;
+}
+
+static void expect_verify_rejects_len(size_t message_size, const char *test_name) {
+    uint8_t message[64];
+    bitcoin_pqc_keypair_t keypair;
+    bitcoin_pqc_signature_t signature;
+    bitcoin_pqc_error_t err;
+
+    memset(message, 0, sizeof(message));
+    memcpy(message, SECP256K1_BIP340_ROW0_MESSAGE,
+           sizeof(SECP256K1_BIP340_ROW0_MESSAGE));
+
+    if (!sign_prefix32(&keypair, &signature, test_name)) {
+        return;
+    }
+
+    err = verify_message(
+        &keypair,
+        message,
+        message_size,
+        signature.signature,
+        signature.signature_size
+    );
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG, test_name);
+
+    bitcoin_pqc_signature_free(&signature);
+    bitcoin_pqc_keypair_free(&keypair);
+}
+
+static void test_schnorr_sign_rejects_message_len_0(void) {
+    expect_sign_rejects_len(0, "test_schnorr_sign_rejects_message_len_0");
+}
+
+static void test_schnorr_sign_rejects_message_len_31(void) {
+    expect_sign_rejects_len(31, "test_schnorr_sign_rejects_message_len_31");
+}
+
+static void test_schnorr_sign_rejects_message_len_33(void) {
+    expect_sign_rejects_len(33, "test_schnorr_sign_rejects_message_len_33");
+}
+
+static void test_schnorr_sign_rejects_message_len_64(void) {
+    expect_sign_rejects_len(64, "test_schnorr_sign_rejects_message_len_64");
+}
+
+static void test_schnorr_verify_rejects_message_len_0(void) {
+    expect_verify_rejects_len(0, "test_schnorr_verify_rejects_message_len_0");
+}
+
+static void test_schnorr_verify_rejects_message_len_31(void) {
+    expect_verify_rejects_len(31, "test_schnorr_verify_rejects_message_len_31");
+}
+
+static void test_schnorr_verify_rejects_message_len_33(void) {
+    expect_verify_rejects_len(33, "test_schnorr_verify_rejects_message_len_33");
+}
+
+static void test_schnorr_verify_rejects_message_len_64(void) {
+    expect_verify_rejects_len(64, "test_schnorr_verify_rejects_message_len_64");
+}
+
+static void expect_sign_rejects_null(size_t message_size, const char *test_name) {
+    bitcoin_pqc_keypair_t keypair;
+    bitcoin_pqc_signature_t signature;
+    bitcoin_pqc_error_t err;
+
+    memset(&signature, 0, sizeof(signature));
+    if (!keygen_row0(&keypair, test_name)) {
+        return;
+    }
+
+    err = sign_message(&keypair, NULL, message_size, &signature);
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG, test_name);
+    if (err == BITCOIN_PQC_OK) {
+        bitcoin_pqc_signature_free(&signature);
+    }
+    bitcoin_pqc_keypair_free(&keypair);
+}
+
+static void expect_verify_rejects_null(size_t message_size, const char *test_name) {
+    bitcoin_pqc_keypair_t keypair;
+    bitcoin_pqc_signature_t signature;
+    bitcoin_pqc_error_t err;
+
+    if (!sign_prefix32(&keypair, &signature, test_name)) {
+        return;
+    }
+
+    err = verify_message(
+        &keypair,
+        NULL,
+        message_size,
+        signature.signature,
+        signature.signature_size
+    );
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG, test_name);
+
+    bitcoin_pqc_signature_free(&signature);
+    bitcoin_pqc_keypair_free(&keypair);
+}
+
+static void test_schnorr_sign_rejects_null_message_len_0(void) {
+    expect_sign_rejects_null(0, "test_schnorr_sign_rejects_null_message_len_0");
+}
+
+static void test_schnorr_sign_rejects_null_message_len_32(void) {
+    expect_sign_rejects_null(32, "test_schnorr_sign_rejects_null_message_len_32");
+}
+
+static void test_schnorr_verify_rejects_null_message_len_0(void) {
+    expect_verify_rejects_null(0, "test_schnorr_verify_rejects_null_message_len_0");
+}
+
+static void test_schnorr_verify_rejects_null_message_len_32(void) {
+    expect_verify_rejects_null(32, "test_schnorr_verify_rejects_null_message_len_32");
+}
+
+static void expect_direct_sign_rejects_len(size_t msg_size, const char *test_name) {
+    uint8_t sig[SECP256K1_BIP340_SIG_SIZE];
+    uint8_t msg[64];
+    size_t sig_len = 0;
+    int rc;
+
+    memset(msg, 0xCD, sizeof(msg));
+    memset(sig, 0, sizeof(sig));
+    rc = secp256k1_schnorr_sign(
+        sig,
+        &sig_len,
+        SECP256K1_BIP340_ROW0_SECRET,
+        msg,
+        msg_size
+    );
+    expect_true(rc == SECP256K1_SCHNORR_ERR_ARG, test_name);
+}
+
+static void expect_direct_verify_rejects_len(size_t msg_size, const char *test_name) {
+    uint8_t msg[64];
+    int rc;
+
+    memset(msg, 0, sizeof(msg));
+    memcpy(msg, SECP256K1_BIP340_ROW0_MESSAGE,
+           sizeof(SECP256K1_BIP340_ROW0_MESSAGE));
+    rc = secp256k1_schnorr_verify(
+        SECP256K1_BIP340_ROW0_EXPECTED_SIG,
+        SECP256K1_BIP340_SIG_SIZE,
+        msg,
+        msg_size,
+        SECP256K1_BIP340_ROW0_EXPECTED_PK
+    );
+    expect_true(rc == SECP256K1_SCHNORR_ERR_ARG, test_name);
+}
+
+static void test_direct_schnorr_sign_rejects_message_len_0(void) {
+    expect_direct_sign_rejects_len(0, "test_direct_schnorr_sign_rejects_message_len_0");
+}
+
+static void test_direct_schnorr_sign_rejects_message_len_31(void) {
+    expect_direct_sign_rejects_len(31, "test_direct_schnorr_sign_rejects_message_len_31");
+}
+
+static void test_direct_schnorr_sign_rejects_message_len_33(void) {
+    expect_direct_sign_rejects_len(33, "test_direct_schnorr_sign_rejects_message_len_33");
+}
+
+static void test_direct_schnorr_sign_rejects_message_len_64(void) {
+    expect_direct_sign_rejects_len(64, "test_direct_schnorr_sign_rejects_message_len_64");
+}
+
+static void test_direct_schnorr_verify_rejects_message_len_0(void) {
+    expect_direct_verify_rejects_len(0, "test_direct_schnorr_verify_rejects_message_len_0");
+}
+
+static void test_direct_schnorr_verify_rejects_message_len_31(void) {
+    expect_direct_verify_rejects_len(31, "test_direct_schnorr_verify_rejects_message_len_31");
+}
+
+static void test_direct_schnorr_verify_rejects_message_len_33(void) {
+    expect_direct_verify_rejects_len(33, "test_direct_schnorr_verify_rejects_message_len_33");
+}
+
+static void test_direct_schnorr_verify_rejects_message_len_64(void) {
+    expect_direct_verify_rejects_len(64, "test_direct_schnorr_verify_rejects_message_len_64");
+}
+
+static void test_schnorr_prefix_collision_does_not_verify(void) {
+    uint8_t longer_a[40];
+    uint8_t longer_b[40];
+    bitcoin_pqc_keypair_t keypair;
+    bitcoin_pqc_signature_t prefix_sig;
+    bitcoin_pqc_signature_t longer_sig;
+    bitcoin_pqc_error_t err;
+
+    memset(longer_a, 0, sizeof(longer_a));
+    memset(longer_b, 0, sizeof(longer_b));
+    memcpy(longer_a, SECP256K1_BIP340_ROW0_MESSAGE,
+           sizeof(SECP256K1_BIP340_ROW0_MESSAGE));
+    memcpy(longer_b, SECP256K1_BIP340_ROW0_MESSAGE,
+           sizeof(SECP256K1_BIP340_ROW0_MESSAGE));
+    longer_a[32] = 0xAA;
+    longer_b[32] = 0xBB;
+
+    if (!sign_prefix32(&keypair, &prefix_sig,
+                       "test_schnorr_prefix_collision_does_not_verify: sign prefix")) {
+        return;
+    }
+
+    memset(&longer_sig, 0, sizeof(longer_sig));
+    err = sign_message(&keypair, longer_a, sizeof(longer_a), &longer_sig);
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG,
+                "test_schnorr_prefix_collision_does_not_verify: sign longer_a rejected");
+    if (err == BITCOIN_PQC_OK) {
+        bitcoin_pqc_signature_free(&longer_sig);
+    }
+
+    memset(&longer_sig, 0, sizeof(longer_sig));
+    err = sign_message(&keypair, longer_b, sizeof(longer_b), &longer_sig);
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG,
+                "test_schnorr_prefix_collision_does_not_verify: sign longer_b rejected");
+    if (err == BITCOIN_PQC_OK) {
+        bitcoin_pqc_signature_free(&longer_sig);
+    }
+
+    err = verify_message(
+        &keypair,
+        longer_a,
+        sizeof(longer_a),
+        prefix_sig.signature,
+        prefix_sig.signature_size
+    );
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG,
+                "test_schnorr_prefix_collision_does_not_verify: prefix sig does not verify longer_a");
+
+    err = verify_message(
+        &keypair,
+        longer_b,
+        sizeof(longer_b),
+        prefix_sig.signature,
+        prefix_sig.signature_size
+    );
+    expect_true(err == BITCOIN_PQC_ERROR_BAD_ARG,
+                "test_schnorr_prefix_collision_does_not_verify: prefix sig does not verify longer_b");
+
+    bitcoin_pqc_signature_free(&prefix_sig);
     bitcoin_pqc_keypair_free(&keypair);
 }
 
@@ -237,6 +564,27 @@ static void test_rejects_bad_inputs(void) {
 int main(void) {
     test_bip340_row0_e2e();
     test_rejects_bad_inputs();
+    test_schnorr_sign_rejects_message_len_0();
+    test_schnorr_sign_rejects_message_len_31();
+    test_schnorr_sign_rejects_message_len_33();
+    test_schnorr_sign_rejects_message_len_64();
+    test_schnorr_verify_rejects_message_len_0();
+    test_schnorr_verify_rejects_message_len_31();
+    test_schnorr_verify_rejects_message_len_33();
+    test_schnorr_verify_rejects_message_len_64();
+    test_schnorr_sign_rejects_null_message_len_0();
+    test_schnorr_sign_rejects_null_message_len_32();
+    test_schnorr_verify_rejects_null_message_len_0();
+    test_schnorr_verify_rejects_null_message_len_32();
+    test_direct_schnorr_sign_rejects_message_len_0();
+    test_direct_schnorr_sign_rejects_message_len_31();
+    test_direct_schnorr_sign_rejects_message_len_33();
+    test_direct_schnorr_sign_rejects_message_len_64();
+    test_direct_schnorr_verify_rejects_message_len_0();
+    test_direct_schnorr_verify_rejects_message_len_31();
+    test_direct_schnorr_verify_rejects_message_len_33();
+    test_direct_schnorr_verify_rejects_message_len_64();
+    test_schnorr_prefix_collision_does_not_verify();
 
     if (failures != 0) {
         fprintf(stderr, "%d test(s) failed\n", failures);

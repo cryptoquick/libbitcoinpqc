@@ -31,6 +31,7 @@ Post-quantum signatures are a **separate effort** from [BIP 360](https://github.
 - Random data is required for key generation, but not for signing. All signatures are deterministic from the message and secret key (see [docs/user_provided_entropy.md](docs/user_provided_entropy.md#signing-determinism)).
 - The implementations are based on reference code from the NIST PQC standardization process and are not production-hardened.
 - Care should be taken to securely manage secret keys in applications.
+- Never reuse one entropy buffer across different keys or algorithms (secp256k1, ML-DSA, SLH-DSA). Independent keys need independent entropy.
 
 See [SECURITY.md](SECURITY.md) for vulnerability reporting and for which revisions verify OpenSSL SLH-DSA signatures.
 
@@ -184,6 +185,8 @@ cd build
 ctest -V
 ```
 
+Named tests are contracts.
+
 Registered tests cover:
 
 | Test | Coverage |
@@ -195,6 +198,11 @@ Registered tests cover:
 | `slh_dsa_sha2_openssl` | SLH-DSA-SHA2-128s pure-mode verify vectors from an independent OpenSSL signer |
 | `slh_dsa_sha2_acvp` | Frozen NIST ACVP keyGen and external pure sigVer subset for SLH-DSA-SHA2-128s |
 | `rng_isolation` | Public PQC paths do not call the legacy `randombytes()` hook |
+| `symbol_exports` | ELF `nm -D --defined-only` / Darwin `nm -gU` allowlist of 16 C ABI names; no unprefixed `crypto_sign_*` on the DSO or archive |
+| `symbol_exports_nm_nonzero` | `symbol_exports` driver rejects a non-zero `nm`/`pclose` status even when the printed names are the 16 ABI symbols |
+| `symbol_export_macho_parser_valid` | Mach-O `_T` and clean archive fixtures parse and pass the allowlist |
+| `symbol_export_macho_parser_invalid` | Extra `S`/`D`, missing `_`, `__name`, missing ABI, extra export, `_crypto_sign_*` and `crypto_sign_*` dylib leaks, unknown nm types `C`/`I`, and archive leaks are rejected |
+| `crypto_sign_interposition` | Hidden `crypto_sign_*` are not interposed from a preloaded decoy (Linux) |
 
 The `slh_dsa_sha2_api` suite specifically checks:
 
@@ -218,7 +226,7 @@ To also build the entropy demo example:
 ```bash
 cmake -S . -B build -DBUILD_EXAMPLES=ON
 cmake --build build
-./build/bin/entropy_demo < /path/to/128_bytes_entropy.bin
+dd if=/dev/urandom bs=256 count=1 2>/dev/null | ./build/bin/entropy_demo
 ```
 
 ## C API Usage

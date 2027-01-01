@@ -118,9 +118,9 @@ int secp256k1_schnorr_sign(
     size_t msg_size
 ) {
     secp256k1_keypair keypair;
-    uint8_t msg32[SECP256K1_SECRET_KEY_SIZE];
+    uint8_t msg32[SECP256K1_SCHNORR_MESSAGE_SIZE];
 
-    if (!sig || !sig_len || !sk || !msg || msg_size < SECP256K1_SECRET_KEY_SIZE) {
+    if (!sig || !sig_len || !sk || !msg || msg_size != SECP256K1_SCHNORR_MESSAGE_SIZE) {
         return SECP256K1_SCHNORR_ERR_ARG;
     }
 
@@ -128,13 +128,14 @@ int secp256k1_schnorr_sign(
         return SECP256K1_SCHNORR_ERR_ARG;
     }
 
-    memcpy(msg32, msg, SECP256K1_SECRET_KEY_SIZE);
+    memcpy(msg32, msg, SECP256K1_SCHNORR_MESSAGE_SIZE);
 
     if (!secp256k1_ec_seckey_verify(secp256k1_ctx, sk)) {
         return SECP256K1_SCHNORR_ERR_KEY;
     }
 
     if (!secp256k1_keypair_create(secp256k1_ctx, &keypair, sk)) {
+        bitcoin_pqc_secure_zero(&keypair, sizeof(keypair));
         return SECP256K1_SCHNORR_ERR_KEY;
     }
 
@@ -162,7 +163,7 @@ int secp256k1_schnorr_verify(
     }
 
     if (sig_len != SECP256K1_SIGNATURE_SIZE ||
-        msg_size < SECP256K1_SECRET_KEY_SIZE) {
+        msg_size != SECP256K1_SCHNORR_MESSAGE_SIZE) {
         return SECP256K1_SCHNORR_ERR_ARG;
     }
 
@@ -178,7 +179,7 @@ int secp256k1_schnorr_verify(
             secp256k1_ctx,
             sig,
             msg,
-            SECP256K1_SECRET_KEY_SIZE,
+            SECP256K1_SCHNORR_MESSAGE_SIZE,
             &xonly_pk)) {
         return SECP256K1_SCHNORR_OK;
     }

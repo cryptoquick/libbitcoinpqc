@@ -10,7 +10,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Set version
 set(BITCOINPQC_VERSION_MAJOR 0)
-set(BITCOINPQC_VERSION_MINOR 1)
+set(BITCOINPQC_VERSION_MINOR 6)
 set(BITCOINPQC_VERSION_PATCH 0)
 
 # Library output settings
@@ -67,6 +67,10 @@ set(SECP256K1_ECMULT_WINDOW_SIZE 15 CACHE STRING "" FORCE)
 set(SECP256K1_ECMULT_GEN_KB 86 CACHE STRING "" FORCE)
 FetchContent_MakeAvailable(secp256k1)
 
+# Hide our TUs after FetchContent so secp256k1 keeps its own visibility.
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+
 install(TARGETS secp256k1
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
@@ -94,6 +98,24 @@ set(ALL_SOURCES
     ${SLH_DSA_SOURCES}
 )
 
+# Prefix SPHINCS+ crypto_sign_* and leftover SHA-2 helpers without rewriting vendored bodies.
+set(SPX_NAMESPACE_SOURCES
+    ${SLH_DSA_SOURCES}
+    src/slh_dsa/utils.c
+    src/slh_dsa/keygen.c
+    src/slh_dsa/sign.c
+    src/slh_dsa/verify.c
+    src/slh_dsa/external_message.c
+)
+set(SPX_NAMESPACE_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/src/spx_namespace.h")
+if(MSVC)
+    set_property(SOURCE ${SPX_NAMESPACE_SOURCES} APPEND PROPERTY
+        COMPILE_OPTIONS "/FI${SPX_NAMESPACE_HEADER}")
+else()
+    set_property(SOURCE ${SPX_NAMESPACE_SOURCES} APPEND PROPERTY
+        COMPILE_OPTIONS "-include" "${SPX_NAMESPACE_HEADER}")
+endif()
+
 # Helper to apply common settings to a target
 function(configure_target target)
     # Set include directories for the target
@@ -120,7 +142,31 @@ configure_target(bitcoinpqc)
 # Define the shared object target
 add_library(bitcoinpqc_shared SHARED ${ALL_SOURCES})
 configure_target(bitcoinpqc_shared)
-set_target_properties(bitcoinpqc_shared PROPERTIES OUTPUT_NAME bitcoinpqc)
+set_target_properties(bitcoinpqc bitcoinpqc_shared PROPERTIES
+    C_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+set_target_properties(bitcoinpqc_shared PROPERTIES
+    OUTPUT_NAME bitcoinpqc
+    ARCHIVE_OUTPUT_NAME bitcoinpqc_import
+)
+target_compile_definitions(bitcoinpqc_shared
+    PRIVATE BITCOIN_PQC_BUILD_SHARED
+    INTERFACE BITCOIN_PQC_USE_DLL
+)
+if(APPLE)
+    set(BITCOINPQC_EXPORTED_SYMBOLS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/libbitcoinpqc.exported_symbols")
+    target_link_options(bitcoinpqc_shared PRIVATE
+        "LINKER:-exported_symbols_list,${BITCOINPQC_EXPORTED_SYMBOLS}")
+    set_property(TARGET bitcoinpqc_shared APPEND PROPERTY LINK_DEPENDS
+        "${BITCOINPQC_EXPORTED_SYMBOLS}")
+elseif(UNIX)
+    set(BITCOINPQC_VERSION_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/libbitcoinpqc.version")
+    target_link_options(bitcoinpqc_shared PRIVATE
+        "LINKER:--version-script=${BITCOINPQC_VERSION_SCRIPT}")
+    set_property(TARGET bitcoinpqc_shared APPEND PROPERTY LINK_DEPENDS
+        "${BITCOINPQC_VERSION_SCRIPT}")
+endif()
 
 
 # Configure install paths
@@ -234,4 +280,115 @@ if(BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
     add_test(NAME c_api_safety COMMAND c_api_safety_test)
+
+    add_executable(symbol_export_macho_parser_test
+        tests/symbol_export_macho_parser_test.c
+        tests/symbol_export_nm.c)
+    target_include_directories(symbol_export_macho_parser_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME symbol_export_macho_parser_valid
+        COMMAND symbol_export_macho_parser_test --valid)
+    add_test(NAME symbol_export_macho_parser_invalid
+        COMMAND symbol_export_macho_parser_test --invalid)
+
+    if(UNIX)
+        find_program(BITCOINPQC_NM nm)
+        if(NOT BITCOINPQC_NM)
+            message(FATAL_ERROR "nm is required for symbol_exports")
+        endif()
+        if(APPLE)
+            set(BITCOINPQC_NM_FORMAT_VALUE 1)
+            set(BITCOINPQC_NM_DSO_ARGS_VALUE "-gU")
+            set(BITCOINPQC_NM_ARCHIVE_ARGS_VALUE "-U")
+        else()
+            set(BITCOINPQC_NM_FORMAT_VALUE 0)
+            set(BITCOINPQC_NM_DSO_ARGS_VALUE "-D --defined-only")
+            set(BITCOINPQC_NM_ARCHIVE_ARGS_VALUE "--defined-only")
+        endif()
+        add_executable(symbol_export_test
+            tests/symbol_export_test.c
+            tests/symbol_export_nm.c)
+        add_dependencies(symbol_export_test bitcoinpqc bitcoinpqc_shared)
+        target_include_directories(symbol_export_test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_definitions(symbol_export_test PRIVATE
+            "BITCOINPQC_SHARED_LIB=\"$<TARGET_FILE:bitcoinpqc_shared>\""
+            "BITCOINPQC_STATIC_LIB=\"$<TARGET_FILE:bitcoinpqc>\""
+            "BITCOINPQC_NM=\"${BITCOINPQC_NM}\""
+            BITCOINPQC_NM_FORMAT=${BITCOINPQC_NM_FORMAT_VALUE}
+            "BITCOINPQC_NM_DSO_ARGS=\"${BITCOINPQC_NM_DSO_ARGS_VALUE}\""
+            "BITCOINPQC_NM_ARCHIVE_ARGS=\"${BITCOINPQC_NM_ARCHIVE_ARGS_VALUE}\""
+        )
+        add_test(NAME symbol_exports COMMAND symbol_export_test)
+
+        # Driver-level: nm/pclose non-zero must fail even when nm prints the
+        # 16-name allowlist. Dummy library paths; bitcoinpqc_nm_fail is nm.
+        set(_nm_fail_dummy_so
+            "${CMAKE_CURRENT_BINARY_DIR}/nm_fail_dummy.so")
+        set(_nm_fail_dummy_a
+            "${CMAKE_CURRENT_BINARY_DIR}/nm_fail_dummy.a")
+        file(WRITE ${_nm_fail_dummy_so} "")
+        file(WRITE ${_nm_fail_dummy_a} "")
+        add_executable(bitcoinpqc_nm_fail
+            tests/symbol_export_nm_fail.c
+            tests/symbol_export_nm.c)
+        target_include_directories(bitcoinpqc_nm_fail PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_definitions(bitcoinpqc_nm_fail PRIVATE
+            BITCOINPQC_NM_FORMAT=${BITCOINPQC_NM_FORMAT_VALUE})
+        add_executable(symbol_export_test_nm_fail
+            tests/symbol_export_test.c
+            tests/symbol_export_nm.c)
+        target_include_directories(symbol_export_test_nm_fail PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_compile_definitions(symbol_export_test_nm_fail PRIVATE
+            "BITCOINPQC_SHARED_LIB=\"${_nm_fail_dummy_so}\""
+            "BITCOINPQC_STATIC_LIB=\"${_nm_fail_dummy_a}\""
+            "BITCOINPQC_NM=\"$<TARGET_FILE:bitcoinpqc_nm_fail>\""
+            BITCOINPQC_NM_FORMAT=${BITCOINPQC_NM_FORMAT_VALUE}
+            "BITCOINPQC_NM_DSO_ARGS=\"${BITCOINPQC_NM_DSO_ARGS_VALUE}\""
+            "BITCOINPQC_NM_ARCHIVE_ARGS=\"${BITCOINPQC_NM_ARCHIVE_ARGS_VALUE}\""
+        )
+        add_dependencies(symbol_export_test_nm_fail bitcoinpqc_nm_fail)
+        add_executable(symbol_exports_nm_nonzero_test
+            tests/symbol_exports_nm_nonzero_test.c)
+        target_compile_definitions(symbol_exports_nm_nonzero_test PRIVATE
+            "BITCOINPQC_NM_FAIL_DRIVER=\"$<TARGET_FILE:symbol_export_test_nm_fail>\"")
+        add_dependencies(symbol_exports_nm_nonzero_test
+            symbol_export_test_nm_fail)
+        add_test(NAME symbol_exports_nm_nonzero
+            COMMAND symbol_exports_nm_nonzero_test)
+    endif()
+
+    if(UNIX AND NOT APPLE)
+        set(_bitcoinpqc_sanitizer_flags
+            "${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}")
+        if(_bitcoinpqc_sanitizer_flags MATCHES "fsanitize")
+            message(STATUS "Skipping crypto_sign_interposition under sanitizers (LD_PRELOAD vs ASan runtime order)")
+        else()
+            add_library(crypto_sign_interposition_decoy SHARED
+                tests/crypto_sign_interposition_decoy.c)
+            set_target_properties(crypto_sign_interposition_decoy PROPERTIES
+                C_VISIBILITY_PRESET default
+                PREFIX ""
+            )
+            target_compile_options(crypto_sign_interposition_decoy PRIVATE
+                -fvisibility=default)
+
+            add_executable(crypto_sign_interposition_test
+                tests/crypto_sign_interposition_test.c)
+            target_link_libraries(crypto_sign_interposition_test PRIVATE bitcoinpqc_shared)
+            target_include_directories(crypto_sign_interposition_test PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/include
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests
+            )
+            set_target_properties(crypto_sign_interposition_test PROPERTIES
+                BUILD_RPATH "$<TARGET_FILE_DIR:bitcoinpqc_shared>"
+            )
+            add_test(NAME crypto_sign_interposition
+                COMMAND ${CMAKE_COMMAND} -E env
+                    "LD_PRELOAD=$<TARGET_FILE:crypto_sign_interposition_decoy>"
+                    $<TARGET_FILE:crypto_sign_interposition_test>)
+        endif()
+    endif()
 endif()

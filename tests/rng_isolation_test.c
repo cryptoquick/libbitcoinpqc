@@ -29,7 +29,13 @@ static void expect_true(int condition, const char *test_name) {
 
 static void exercise_algorithm(bitcoin_pqc_algorithm_t algorithm, const char *name) {
     uint8_t entropy[128];
-    static const uint8_t message[] = "explicit entropy isolation test vector";
+    /* BIP-340 Schnorr requires exactly 32 bytes; ML-DSA and SLH-DSA accept that length. */
+    static const uint8_t message[32] = {
+        'e', 'x', 'p', 'l', 'i', 'c', 'i', 't',
+        ' ', 'e', 'n', 't', 'r', 'o', 'p', 'y',
+        ' ', 'i', 's', 'o', 'l', 'a', 't', 'i',
+        'o', 'n', ' ', 't', 'e', 's', 't', '!',
+    };
     bitcoin_pqc_keypair_t keypair = {0};
     bitcoin_pqc_signature_t signature = {0};
     bitcoin_pqc_error_t err;
@@ -49,7 +55,7 @@ static void exercise_algorithm(bitcoin_pqc_algorithm_t algorithm, const char *na
         keypair.secret_key,
         keypair.secret_key_size,
         message,
-        sizeof(message) - 1,
+        sizeof(message),
         &signature
     );
     expect_true(err == BITCOIN_PQC_OK, name);
@@ -59,7 +65,7 @@ static void exercise_algorithm(bitcoin_pqc_algorithm_t algorithm, const char *na
             keypair.public_key,
             keypair.public_key_size,
             message,
-            sizeof(message) - 1,
+            sizeof(message),
             signature.signature,
             signature.signature_size
         );
