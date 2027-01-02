@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "libbitcoinpqc/slh_dsa.h"
+#include "../secure_zero.h"
 #include <stdio.h>
 
 /*
@@ -57,6 +58,7 @@ int slh_dsa_sha2_128s_sign(
     DEBUG_PRINT("SLH-DSA sign: Using deterministic signing\n");
 
     if (slh_dsa_external_message(&external_message, &external_message_len, m, mlen) != 0) {
+        bitcoin_pqc_secure_zero(deterministic_seed, sizeof(deterministic_seed));
         return -1;
     }
 
@@ -72,6 +74,7 @@ int slh_dsa_sha2_128s_sign(
         deterministic_seed,
         sk
     );
+    bitcoin_pqc_secure_zero(deterministic_seed, sizeof(deterministic_seed));
     free(external_message);
     DEBUG_PRINT("SLH-DSA sign: signature result = %d, length = %zu\n", result, *siglen);
 

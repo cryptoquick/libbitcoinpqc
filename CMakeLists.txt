@@ -173,6 +173,14 @@ if(BUILD_TESTS)
     )
     add_test(NAME slh_dsa_sha2_acvp COMMAND slh_dsa_sha2_acvp)
 
+    add_executable(slh_dsa_sha2_128s_context tests/slh_dsa_sha2_128s_context.c)
+    target_link_libraries(slh_dsa_sha2_128s_context PRIVATE bitcoinpqc)
+    target_include_directories(slh_dsa_sha2_128s_context PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+    )
+    add_test(NAME slh_dsa_sha2_128s_context COMMAND slh_dsa_sha2_128s_context)
+
     # The other group owns tests/ml_dsa_44_openssl.c.
     add_executable(ml_dsa_44_openssl tests/ml_dsa_44_openssl.c)
     target_link_libraries(ml_dsa_44_openssl PRIVATE bitcoinpqc)
@@ -189,6 +197,14 @@ if(BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests
     )
     add_test(NAME ml_dsa_44_acvp COMMAND ml_dsa_44_acvp)
+
+    add_executable(ml_dsa_44_context tests/ml_dsa_44_context.c)
+    target_link_libraries(ml_dsa_44_context PRIVATE bitcoinpqc)
+    target_include_directories(ml_dsa_44_context PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+    )
+    add_test(NAME ml_dsa_44_context COMMAND ml_dsa_44_context)
 
     add_executable(secp256k1_schnorr_test tests/secp256k1_schnorr_test.c)
     target_link_libraries(secp256k1_schnorr_test PRIVATE bitcoinpqc)
@@ -210,4 +226,12 @@ if(BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
     add_test(NAME rng_isolation COMMAND rng_isolation_test)
+
+    add_executable(c_api_safety_test tests/c_api_safety_test.c)
+    target_link_libraries(c_api_safety_test PRIVATE bitcoinpqc)
+    target_include_directories(c_api_safety_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    add_test(NAME c_api_safety COMMAND c_api_safety_test)
 endif()

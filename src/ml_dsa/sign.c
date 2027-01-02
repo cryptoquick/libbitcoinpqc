@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "libbitcoinpqc/ml_dsa.h"
+#include "../secure_zero.h"
 
 /*
  * This file implements the signing function for ML-DSA-44 (CRYSTALS-Dilithium)
@@ -60,6 +61,9 @@ int ml_dsa_44_sign(
         rnd,
         sk
     );
+
+    bitcoin_pqc_secure_zero(deterministic_seed, sizeof(deterministic_seed));
+    bitcoin_pqc_secure_zero(rnd, sizeof(rnd));
 
     DEBUG_PRINT("ML-DSA sign: crypto_sign_signature_internal returned %d, temp_siglen = %zu\n", result, temp_siglen);
 
